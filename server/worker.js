@@ -1,0 +1,99 @@
+// Pippo Poppi MX Online: race rooms. One Durable Object per room code; it keeps the list of riders,
+// starts and ends races, and passes each rider's position on to the others. It knows nothing about tracks or physics.
+import { DurableObject } from 'cloudflare:workers';
+
+const MAX = 6, CODE = /^[A-HJKLMNP-Z]{4}$/, ID = /^[a-z0-9-]{1,24}$/;
+const ORIGINS = /^(https:\/\/pippopoppi\.github\.io|http:\/\/localhost(:\d+)?)$/;
+const LOAD = 45e3, AFTER_FIRST = 90e3, LONGEST = 30 * 60e3, EMPTY = 60e3, COUNTDOWN = 4500;
+
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url), m = u.pathname.match(/^\/room\/([A-Z]{4})$/);
+    if (u.pathname === '/') return new Response('Pippo Poppi MX Online: race server\n');
+    if (!m || !CODE.test(m[1])) return new Response('Not found', { status: 404 });
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket only', { status: 426 });
+    if (!ORIGINS.test(req.headers.get('Origin') || '')) return new Response('Forbidden', { status: 403 });
+    return env.ROOM.get(env.ROOM.idFromName(m[1])).fetch(req);
+  },
+};
+
+const fresh = () => ({ phase: 'lobby', host: 0, set: { v: 2, track: 'circuit', laps: 2 }, players: {}, startAt: 0, deadline: 0, race: 0, last: null });
+const clean = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14) || 'Rider';
+const id = (s, d) => (ID.test(s) ? s : d);
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env); this.rate = new Map();
+    ctx.blockConcurrencyWhile(async () => { this.r = (await ctx.storage.get('room')) || fresh(); });
+  }
+  /** Join: ?token= (this browser's private id) &name= &bike= &rider= [&create=1] */
+  async fetch(req) {
+    const q = new URL(req.url).searchParams, token = q.get('token') || '', r = this.r, P = r.players, [client, server] = Object.values(new WebSocketPair());
+    const no = (code, why) => { server.accept(); server.close(code, why); return new Response(null, { status: 101, webSocket: client }); };
+    if (!/^[a-z0-9-]{16,40}$/i.test(token)) return no(4000, 'bad token');
+    let slot = Object.keys(P).find((k) => P[k].token === token);
+    if (slot === undefined) {
+      const known = Object.keys(P).length > 0;
+      if (q.get('create') && known) return no(4009, 'code in use'); if (!q.get('create') && !known) return no(4004, 'no such room');
+      for (let k = 0; k < MAX && slot === undefined; k++) if (!P[k]) slot = k;
+      if (slot === undefined && r.phase === 'lobby') slot = Object.keys(P).find((k) => !P[k].on);      // the place of somebody who left
+      if (slot === undefined) return no(4003, 'room full');
+      P[slot] = { token, racing: false, ready: false, result: null };
+    } else for (const w of this.ctx.getWebSockets()) { const a = w.deserializeAttachment(); if (a.token === token) { w.serializeAttachment({ ...a, old: true }); w.close(4001, 'opened elsewhere'); } }
+    Object.assign(P[slot], { on: true, name: clean(q.get('name')), bike: id(q.get('bike'), 'red'), rider: id(q.get('rider'), 'pro') });
+    this.ctx.acceptWebSocket(server); server.serializeAttachment({ slot: +slot, token });
+    this.keepHost(); await this.save(); return new Response(null, { status: 101, webSocket: client });
+  }
+
+  live() { return this.ctx.getWebSockets().filter((w) => w.readyState === 1 && !w.deserializeAttachment().old); }
+  keepHost() { const r = this.r; if (!r.players[r.host]?.on) { const k = Object.keys(r.players).find((q) => r.players[q].on); if (k !== undefined) r.host = +k; } }
+  /** Store the room and show it to everybody. */
+  async save() {
+    const r = this.r; await this.ctx.storage.put('room', r); if (r.deadline) await this.ctx.storage.setAlarm(r.deadline); else await this.ctx.storage.deleteAlarm();
+    const players = Object.entries(r.players).filter(([, p]) => p.on || (p.racing && r.phase !== 'lobby')).map(([k, { token, ...p }]) => ({ slot: +k, ...p }));
+    for (const w of this.live()) { try { w.send(JSON.stringify({ t: 'room', you: w.deserializeAttachment().slot, now: Date.now(), phase: r.phase, host: r.host, set: r.set, startAt: r.startAt, race: r.race, last: r.last, players })); } catch (_) { /* closing */ } }
+  }
+
+  async webSocketMessage(ws, m) {
+    const { slot, old } = ws.deserializeAttachment(), r = this.r, p = r.players[slot]; if (!p || old) return;
+    const now = Date.now(), k = this.rate.get(slot) || { t: now, n: 0 }; if (now - k.t > 1000) { k.t = now; k.n = 0; } k.n++; this.rate.set(slot, k); if (k.n > 40) { if (k.n > 400) ws.close(4008, 'too many messages'); return; }
+    if (typeof m !== 'string') {            // a rider's position: first number becomes the sender's place in the room
+      if (r.phase === 'race' && p.racing && m.byteLength >= 80 && m.byteLength <= 400 && m.byteLength % 4 === 0) { new Float32Array(m)[0] = slot; for (const w of this.live()) if (w !== ws) { try { w.send(m); } catch (_) { /* closing */ } } }
+      return;
+    }
+    if (m.length > 500) return; let d; try { d = JSON.parse(m); } catch (_) { return; } if (!d || typeof d !== 'object') return;
+    const host = slot === r.host;
+    if (d.t === 'time') { ws.send(JSON.stringify({ t: 'time', c: +d.c || 0, s: now })); return; }
+    if (d.t === 'me') { p.name = clean(d.name); p.bike = id(d.bike, p.bike); p.rider = id(d.rider, p.rider); }
+    else if (d.t === 'set' && host && r.phase === 'lobby') r.set = { v: d.v === 1 ? 1 : 2, track: id(d.track, 'circuit'), laps: Math.max(1, Math.min(10, d.laps | 0)) };
+    else if (d.t === 'start' && host && r.phase === 'lobby') {
+      for (const q in r.players) { if (!r.players[q].on) delete r.players[q]; else Object.assign(r.players[q], { racing: true, ready: false, result: null }); }
+      r.phase = 'load'; r.startAt = 0; r.race++; r.last = null; r.deadline = now + LOAD;
+    } else if (d.t === 'ready' && p.racing && d.race === r.race) { p.ready = true; this.go(); }
+    else if (d.t === 'finish' && r.phase === 'race' && p.racing && !p.result && d.race === r.race) {
+      const t = +d.time, best = +d.best; if (!(t > 10 * r.set.laps && t < (now - r.startAt) / 1000 + 3)) return;
+      p.result = { time: t, best: best > 5 && best <= t ? best : null }; r.deadline = Math.min(r.deadline, now + AFTER_FIRST); this.over();
+    } else if (d.t === 'quit' && p.racing && r.phase !== 'lobby') { p.result ||= { out: true }; this.go(); this.over(); }
+    else if (d.t === 'stop' && host && r.phase !== 'lobby') this.end();
+    else return;
+    await this.save();
+  }
+  racers() { return Object.values(this.r.players).filter((p) => p.racing && p.on && !p.result?.out); }
+  /** Lights out once everybody has loaded the track. */
+  go(force) { const r = this.r; if (r.phase !== 'load') return; const l = this.racers(); if (!l.length) return this.end(); if (!force && !l.every((p) => p.ready)) return; r.phase = 'race'; r.startAt = Date.now() + COUNTDOWN; r.deadline = r.startAt + LONGEST; }
+  over() { if (this.r.phase === 'race' && this.racers().every((p) => p.result)) this.end(); }
+  end() {
+    const r = this.r; if (r.phase === 'race') r.last = Object.entries(r.players).filter(([, p]) => p.racing).map(([k, p]) => ({ slot: +k, name: p.name, time: p.result?.time ?? null, best: p.result?.best ?? null })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9));
+    r.phase = 'lobby'; r.startAt = r.deadline = 0; for (const p of Object.values(r.players)) p.racing = p.ready = false;
+  }
+  async webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch (_) { /* gone */ } await this.gone(ws); }
+  async webSocketError(ws) { await this.gone(ws); }
+  async gone(ws) {
+    const { slot, old, token } = ws.deserializeAttachment(), r = this.r; if (old || r.players[slot]?.token !== token) return; r.players[slot].on = false;
+    if (!Object.values(r.players).some((p) => p.on)) r.deadline = Date.now() + EMPTY; else { this.keepHost(); this.go(); this.over(); } await this.save();
+  }
+  async alarm() {
+    const r = this.r; if (!Object.values(r.players).some((p) => p.on)) { this.r = fresh(); await this.ctx.storage.deleteAll(); return; }
+    r.deadline = 0; if (r.phase === 'load') { if (this.racers().some((p) => p.ready)) this.go(true); else this.end(); } else if (r.phase === 'race') this.end(); await this.save();
+  }
+}

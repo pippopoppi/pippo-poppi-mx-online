@@ -1,0 +1,100 @@
+import { Net, newCode } from './net.js';
+import { Ride, VERSIONS } from './versions.js';
+import { Rival, pack, paintOwn, COLOURS } from './riders.js';
+
+const $ = (id) => document.getElementById(id), KEY = 'pippo-poppi-mx-online', RATE = 12;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`, nth = (n) => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
+const mine = { name: '', bike: 'red', rider: 'pro', v: 2 }; try { Object.assign(mine, JSON.parse(localStorage.getItem(KEY))); } catch (_) { /* private mode */ }
+const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch (_) { /* private mode */ } };
+
+let room = null, ride = null, asked = '', trackErr = '', race = null;          // race: { no, place, phase, rivals, sent, done, startAt }
+const net = new Net({ room: onRoom, state: onState, lost: () => { say('Connection lost. Trying again…'); }, closed: (why) => { home(why); } });
+const me = () => ({ name: mine.name, bike: mine.bike, rider: mine.rider });
+const say = (t) => { $('note').textContent = t; if (room && !race) $('status').textContent = t; };
+const at = (where) => { document.body.dataset.at = where; $('home').hidden = where !== 'home'; $('room').hidden = where !== 'room'; $('race').hidden = where !== 'race'; $('game').hidden = where === 'home'; };
+
+// ---------------------------------------------------------------- lobby
+function home(err = '') { endRace(); net.leave(); room = null; ride?.close(); ride = null; delete document.body.dataset.v; asked = ''; at('home'); $('err').textContent = err; history.replaceState(null, '', location.pathname + location.search); }
+function enter(code, create) {
+  mine.name = $('name').value.trim().slice(0, 14) || 'Rider'; remember(); $('err').textContent = 'Connecting…'; net.join(code, me(), create);
+  if (matchMedia('(pointer: coarse)').matches && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+}
+$('name').value = mine.name === 'Rider' ? '' : mine.name; $('code').value = location.hash.slice(1, 5).toUpperCase().replace(/[^A-Z]/g, '');
+if ($('code').value) { $('joinForm').querySelector('button').classList.add('go'); $('err').textContent = `You are invited to race ${$('code').value}. Type your name and press Join`; }
+$('btnNew').onclick = () => enter(newCode(), true);
+$('joinForm').onsubmit = (e) => { e.preventDefault(); const c = $('code').value.toUpperCase(); if (/^[A-HJKLMNP-Z]{4}$/.test(c)) enter(c, false); else $('err').textContent = 'The code has 4 letters'; };
+$('btnExit').onclick = () => home();
+$('btnShare').onclick = async () => {
+  const url = `${location.origin}${location.pathname}#${net.code}`; if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'Pippo Poppi MX Online', text: `Race me! Code ${net.code}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); $('btnShare').textContent = 'Link copied'; setTimeout(() => { $('btnShare').textContent = 'Invite friends'; }, 2500); } catch (_) { $('status').textContent = url; }
+};
+const change = (o) => net.send({ t: 'set', ...room.set, ...o });
+for (const b of $('pickV').children) b.onclick = () => { mine.v = +b.value; remember(); change({ v: mine.v, track: VERSIONS[b.value].tracks[0].id }); };
+for (const b of $('pickLaps').children) b.onclick = () => change({ laps: +b.value });
+$('pickTrack').onchange = (e) => change({ track: e.target.value });
+for (const [id, k] of [['pickBike', 'bike'], ['pickRider', 'rider']]) $(id).onchange = (e) => { mine[k] = e.target.value; remember(); net.me = me(); net.send({ t: 'me', ...me() }); ride?.wear(mine.bike, mine.rider); };
+$('btnStart').onclick = () => net.send({ t: 'start' });
+document.addEventListener('click', () => ride?.sound());
+
+function fill(sel, list, value) { const key = list.map((q) => q.id).join(); if (sel.dataset.key !== key) { sel.dataset.key = key; sel.replaceChildren(...list.map((q) => { const o = el('option', '', q.name); o.value = q.id; return o; })); } sel.value = value; }
+function lobby() {
+  const { set, players, host, you, phase, last } = room, V = VERSIONS[set.v], boss = host === you, wait = phase !== 'lobby'; $('roomCode').textContent = net.code; $('who').textContent = `Riders (${players.length} of 6)`;
+  $('riders').replaceChildren(...players.map((p) => { const li = el('li'), d = el('i', 'dot'); d.style.background = COLOURS[p.slot]; li.append(d, el('span', '', p.name + (p.slot === you ? ' (you)' : '')), el('small', '', p.slot === host ? 'Starts the race' : '')); return li; }));
+  for (const b of $('pickV').children) b.setAttribute('aria-pressed', +b.value === set.v); for (const b of $('pickLaps').children) b.setAttribute('aria-pressed', +b.value === set.laps); fill($('pickTrack'), V.tracks, set.track); $('setup').disabled = !boss || wait;
+  $('looks').hidden = !V.bikes; if (V.bikes) { fill($('pickBike'), V.bikes, mine.bike); fill($('pickRider'), V.riders, mine.rider); }
+  const boot = !ride?.g; $('btnStart').hidden = !boss || wait; $('btnStart').disabled = boot || !!trackErr; $('btnStart').textContent = boot ? 'Loading…' : players.length > 1 ? 'Start the race' : 'Ride alone';
+  $('status').textContent = trackErr || (wait ? 'A race is on. You are in the next one' : boot ? 'Loading the game…' : boss ? (players.length > 1 ? '' : 'Invite your friends, then start') : `Waiting for ${players.find((p) => p.slot === host)?.name || 'the host'} to start`);
+  $('results').hidden = !last; if (last) $('results').lastElementChild.replaceChildren(...last.map((q, i) => { const li = el('li'); li.append(el('span', '', q.time === null ? '–' : `${i + 1}`), el('span', '', q.name), el('span', '', q.time === null ? 'Not finished' : fmt(q.time))); if (q.best) li.append(el('small', '', `Best lap ${fmt(q.best)}`)); return li; }));
+}
+/** Keep the right game and track running behind the lobby. */
+function show() {
+  const { set } = room; document.body.dataset.v = set.v; if (ride?.v !== set.v) { ride?.close(); asked = trackErr = ''; const f = $('game').cloneNode(); $('game').replaceWith(f); f.hidden = false; const mineNow = ride = new Ride(set.v, f, { loaded: () => { if (room) lobby(); }, frame, lap, leave }); ride.ready.then(() => ride === mineNow && ride.wear(mine.bike, mine.rider)).catch((e) => { if (ride === mineNow) { trackErr = e.message; if (room) lobby(); } }); }
+  if (asked === set.track) return ride.queue; asked = set.track; trackErr = ''; const r = ride; return r.track(set.track).then(() => { if (r === ride && !race) r.idle(); }).catch((e) => { if (r === ride) { trackErr = e.message; asked = ''; if (room) lobby(); } throw e; });
+}
+
+function onRoom(m) {
+  room = m; history.replaceState(null, '', `${location.pathname}${location.search}#${net.code}`); $('note').textContent = ''; const self = m.players.find((p) => p.slot === m.you), inRace = m.phase !== 'lobby' && self?.racing && !self.result?.out;
+  if (!inRace) { if (race) endRace(true); at('room'); show().catch(() => {}); lobby(); return; }
+  if (race?.no !== m.race) startRace(m); race.players = m.players.filter((p) => p.racing);
+  if (m.phase === 'race' && !race.startAt) race.startAt = m.startAt; if (race.ready) { if (m.phase === 'load' && !self.ready) net.send({ t: 'ready', race: race.no }); rivals(); } if (race.done && !self.result) net.send(race.done); note();
+}
+
+// ---------------------------------------------------------------- race
+async function startRace(m) {
+  const R = race = { no: m.race, laps: m.set.laps, startAt: 0, rivals: new Map(), sent: 0, shown: 0, done: null, players: m.players.filter((p) => p.racing), last: null }; at('race'); $('board').replaceChildren(); $('place').firstElementChild.textContent = $('place').lastElementChild.textContent = ''; big('Loading the track', true);
+  try { await show(); await ride.wear(mine.bike, mine.rider); if (race !== R) return; const order = R.players.map((p) => p.slot); ride.grid(((order.indexOf(m.you) + m.race) % order.length)); paintOwn(ride, m.you); R.ready = true; await rivals(); if (race !== R) return; big('Waiting for the others', true); net.send({ t: 'ready', race: R.no }); }
+  catch (e) { console.error(e); if (race === R) { net.send({ t: 'quit' }); trackErr = e.message; } }
+}
+/** One model for each opponent, built once. */
+function rivals() { const R = race; for (const p of R.players) if (p.slot !== room.you && !R.rivals.has(p.slot)) { const q = new Rival(p); R.rivals.set(p.slot, q); q.built = q.build(ride).catch((e) => console.error(e)); } return Promise.all([...R.rivals.values()].map((q) => q.built)); }
+function endRace(byServer) { if (!race) return; if (!byServer) net.send({ t: 'quit' }); for (const q of race.rivals.values()) q.remove(); race = null; big(''); $('note').textContent = ''; if (ride) { ride.racing = false; if (ride.g) ride.idle(); } }
+function leave() { if (race) net.send({ t: 'quit' }); }
+function onState(a) { race?.rivals.get(a[0])?.hear(a); }
+let bigT; function big(t, words = false, ms = 0) { clearTimeout(bigT); $('big').textContent = t; $('big').className = words ? 'words' : ''; if (ms) bigT = setTimeout(() => { $('big').textContent = ''; }, ms); }
+const clock = () => (race.startAt ? (net.now() - race.startAt) / 1000 : -99);
+
+/** Called by the game just before it draws each picture. */
+function frame(r, dt) {
+  const R = race; if (!R || r !== ride || !R.ready) return; const t = clock(), g = r.g;
+  if (R.startAt && !R.gone) {
+    if (t >= 0) { R.gone = true; r.go(); big('GO!', false, 900); r.beep(1320); } else { const n = Math.ceil(-t); if (n <= 3 && n !== R.count) { R.count = n; big(String(n)); r.beep(660); } else if (n > 3 && R.count !== 9) { R.count = 9; big('Get ready', true); } }
+  }
+  const T = r.kit.THREE; R.m ||= new T.Matrix4(); R.f ||= new T.Frustum(); g.camera.updateMatrixWorld(); R.f.setFromProjectionMatrix(R.m.multiplyMatrices(g.camera.projectionMatrix, g.camera.matrixWorldInverse)); for (const q of R.rivals.values()) q.update(t, dt, g.camera, R.f);
+  if (R.gone || R.startAt) { const now = performance.now(), gap = g.state === 'play' ? 1000 / RATE : 500; if (now - R.sent >= gap - 4) { R.sent = now; net.send(pack(r, t)); } if (now - R.shown > 250) { R.shown = now; board(r); } }
+}
+function lap(r) {
+  if (!race) return; if (r.laps >= race.laps && !race.done) { race.done = { t: 'finish', race: race.no, time: clock(), best: r.best }; net.send(race.done); r.beep(1760); note(); } else if (r.laps === race.laps - 1) big('Last lap', true, 1800);
+}
+function standing(r) {
+  const R = race, len = r.g.track.line.length, l = R.players.map((p) => { const you = p.slot === room.you, q = R.rivals.get(p.slot), time = p.result?.time ?? (you ? R.done?.time : null) ?? null; return { p, you, time, out: p.result?.out || !p.on, prog: you ? r.progress() : q ? q.prog : -1 }; });
+  l.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || (a.out ? 1 : 0) - (b.out ? 1 : 0) || b.prog - a.prog); const i = l.findIndex((q) => q.you); return { l, i, len };
+}
+function board(r) {
+  const { l, i, len } = standing(r), own = l[i]; $('place').firstElementChild.textContent = l.length > 1 ? `${nth(i + 1)}` : ''; $('place').lastElementChild.textContent = race.done ? 'Finished' : `Lap ${Math.min(race.laps, r.laps + 1)} of ${race.laps}`;
+  $('board').replaceChildren(...(l.length > 1 ? l : []).map((q) => { const li = el('li', q.you ? 'me' : ''), d = el('i', 'dot'), m = Math.round((q.prog - own.prog) * len); d.style.background = COLOURS[q.p.slot]; li.append(d, el('span', '', q.p.name), el('small', '', q.time !== null ? fmt(q.time) : q.out ? 'out' : q.you || !race.gone || !race.rivals.get(q.p.slot)?.heard ? '' : `${m < 0 ? '−' : '+'}${Math.abs(m)} m`)); return li; }));
+}
+function note() { if (!race?.done) return; const { i, l } = standing(ride); big(l.length > 1 ? `${nth(i + 1)} place` : 'Finished', true); $('note').textContent = l.some((q) => q.time === null && !q.out) ? `${fmt(race.done.time)}. Waiting for the others` : fmt(race.done.time); }
+
+window.MXOnline = { net, get ride() { return ride; }, get race() { return race; }, get room() { return room; } };
+at('home');

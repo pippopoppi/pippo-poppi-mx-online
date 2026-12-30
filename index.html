@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Pippo Poppi MX Online: race your friends</title>
+<meta name="description" content="Online motocross races for up to 6 friends, with Pippo Poppi MX and MX 2. Make a race, send the link, ride. Free, no install.">
+<meta name="theme-color" content="#0f1f3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pippo MX Online">
+<meta property="og:title" content="Pippo Poppi MX Online">
+<meta property="og:description" content="Race your friends online: up to 6 riders, two games, one link.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pippopoppi.github.io/pippo-poppi-mx-online/">
+<meta property="og:image" content="https://pippopoppi.github.io/pippo-poppi-mx-online/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://pippopoppi.github.io/pippo-poppi-mx-online/og.jpg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-at="home">
+<iframe id="game" title="Game" allow="autoplay; gamepad; fullscreen" hidden></iframe>
+
+<div id="race" hidden>
+  <div id="place"><b></b><span></span></div>
+  <ol id="board"></ol>
+  <div id="big" aria-live="assertive"></div>
+  <p id="note" role="status"></p>
+</div>
+
+<main id="lobby">
+  <section id="home">
+    <h1><span>PIPPO POPPI</span>MX ONLINE</h1>
+    <p>Race your friends, up to 6 riders.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="14" autocomplete="nickname" spellcheck="false" placeholder="Rider">
+    <button id="btnNew" class="go" type="button">New race</button>
+    <form id="joinForm"><label for="code">Or join with a code</label><div class="two"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"><button type="submit">Join</button></div></form>
+    <p id="err" role="alert"></p>
+    <p class="fine"><span id="visits" hidden></span></p>
+  </section>
+
+  <section id="room" hidden>
+    <header><div><small>Race code</small><strong id="roomCode"></strong></div><button id="btnShare" type="button">Invite friends</button><button id="btnExit" type="button">Exit</button></header>
+    <div id="results" hidden><h2>Results</h2><ol></ol></div>
+    <h2 id="who"></h2>
+    <ul id="riders"></ul>
+    <fieldset id="setup">
+      <div class="row"><span id="lV">Game</span><div class="seg" id="pickV" role="group" aria-labelledby="lV"><button type="button" value="1">MX 1</button><button type="button" value="2">MX 2</button></div></div>
+      <div class="row"><label for="pickTrack">Track</label><select id="pickTrack"></select></div>
+      <div class="row"><span id="lL">Laps</span><div class="seg" id="pickLaps" role="group" aria-labelledby="lL"><button type="button" value="1">1</button><button type="button" value="2">2</button><button type="button" value="3">3</button><button type="button" value="5">5</button></div></div>
+    </fieldset>
+    <div id="looks" hidden>
+      <div class="row"><label for="pickBike">Your bike</label><select id="pickBike"></select></div>
+      <div class="row"><label for="pickRider">Your rider</label><select id="pickRider"></select></div>
+    </div>
+    <button id="btnStart" class="go" type="button"></button>
+    <p id="status" role="status"></p>
+  </section>
+</main>
+<noscript><p>Pippo Poppi MX Online needs JavaScript.</p></noscript>
+
+<script type="module" src="js/app.js"></script>
+<script>
+(function(){var n=document.getElementById('visits');if(!window.fetch||!/github\.io$/.test(location.hostname))return;fetch('https://pippopoppi.goatcounter.com/counter/'+location.pathname+'.json').then(function(r){return r.ok?r.json():null;}).then(function(d){var c=d&&String(d.count||'');if(!c||c==='0')return;n.textContent='Played '+c+(c==='1'?' time':' times');n.hidden=false;}).catch(function(){});})();
+</script>
+<!-- Visitor count (GoatCounter: no cookies, no personal data). Optional: the game never waits for it. -->
+<script data-goatcounter="https://pippopoppi.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
