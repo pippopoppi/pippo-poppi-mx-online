@@ -31,20 +31,23 @@ export class Room extends DurableObject {
     const q = new URL(req.url).searchParams, token = q.get('token') || '', r = this.r, P = r.players, [client, server] = Object.values(new WebSocketPair());
     const no = (code, why) => { server.accept(); server.close(code, why); return new Response(null, { status: 101, webSocket: client }); };
     if (!/^[a-z0-9-]{16,40}$/i.test(token)) return no(4000, 'bad token');
-    let slot = Object.keys(P).find((k) => P[k].token === token);
+    const watch = !!q.get('watch'); let slot = Object.keys(P).find((k) => P[k].token === token);
     if (slot === undefined) {
       const known = Object.keys(P).length > 0;
       if (q.get('create') && known) return no(4009, 'code in use'); if (!q.get('create') && !known) return no(4004, 'no such room');
-      for (let k = 0; k < MAX && slot === undefined; k++) if (!P[k]) slot = k;
-      if (slot === undefined && r.phase === 'lobby') slot = Object.keys(P).find((k) => !P[k].on);      // the place of somebody who left
-      if (slot === undefined) return no(4003, 'room full');
-      P[slot] = { token, racing: false, ready: false, result: null };
+      slot = this.place(watch); if (slot === undefined) return no(watch ? 4005 : 4003, 'room full');
+      P[slot] = { token, watch, racing: false, ready: false, result: null };
     } else for (const w of this.ctx.getWebSockets()) { const a = w.deserializeAttachment(); if (a.token === token) { w.serializeAttachment({ ...a, old: true }); w.close(4001, 'opened elsewhere'); } }
+    if (!P[slot].racing && !!P[slot].watch !== watch) slot = this.move(slot, watch) ?? slot;
     Object.assign(P[slot], { on: true, name: clean(q.get('name')), bike: id(q.get('bike'), 'red'), rider: id(q.get('rider'), 'pro') });
     this.ctx.acceptWebSocket(server); server.serializeAttachment({ slot: +slot, token });
     this.keepHost(); await this.save(); return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** A free place: 0-5 to ride, 6-11 to watch. */
+  place(watch) { const { players: P, phase } = this.r, from = watch ? MAX : 0, all = Array.from({ length: MAX }, (_, i) => from + i); return all.find((k) => !P[k]) ?? (phase === 'lobby' ? all.find((k) => !P[k].on) : undefined); }
+  /** From riding to watching or back. */
+  move(slot, watch) { const r = this.r, to = this.place(watch); if (to === undefined) return; r.players[to] = { ...r.players[slot], watch }; delete r.players[slot]; if (r.host === +slot) r.host = to; return to; }
   live() { return this.ctx.getWebSockets().filter((w) => w.readyState === 1 && !w.deserializeAttachment().old); }
   keepHost() { const r = this.r; if (!r.players[r.host]?.on) { const k = Object.keys(r.players).find((q) => r.players[q].on); if (k !== undefined) r.host = +k; } }
   /** Store the room and show it to everybody. */
@@ -64,10 +67,11 @@ export class Room extends DurableObject {
     if (m.length > 500) return; let d; try { d = JSON.parse(m); } catch (_) { return; } if (!d || typeof d !== 'object') return;
     const host = slot === r.host;
     if (d.t === 'time') { ws.send(JSON.stringify({ t: 'time', c: +d.c || 0, s: now })); return; }
-    if (d.t === 'me') { p.name = clean(d.name); p.bike = id(d.bike, p.bike); p.rider = id(d.rider, p.rider); }
+    if (d.t === 'me') { p.name = clean(d.name); p.bike = id(d.bike, p.bike); p.rider = id(d.rider, p.rider);
+      if (typeof d.watch === 'boolean' && d.watch !== !!p.watch && r.phase === 'lobby') { const to = this.move(slot, d.watch); if (to !== undefined) ws.serializeAttachment({ ...ws.deserializeAttachment(), slot: to }); } }
     else if (d.t === 'set' && host && r.phase === 'lobby') r.set = { v: d.v === 1 ? 1 : 2, track: id(d.track, 'circuit'), laps: Math.max(1, Math.min(10, d.laps | 0)) };
-    else if (d.t === 'start' && host && r.phase === 'lobby') {
-      for (const q in r.players) { if (!r.players[q].on) delete r.players[q]; else Object.assign(r.players[q], { racing: true, ready: false, result: null }); }
+    else if (d.t === 'start' && host && r.phase === 'lobby' && Object.values(r.players).some((q) => q.on && !q.watch)) {
+      for (const q in r.players) { if (!r.players[q].on) delete r.players[q]; else Object.assign(r.players[q], { racing: !r.players[q].watch, ready: false, result: null }); }
       r.phase = 'load'; r.startAt = 0; r.race++; r.last = null; r.deadline = now + LOAD;
     } else if (d.t === 'ready' && p.racing && d.race === r.race) { p.ready = true; this.go(); }
     else if (d.t === 'finish' && r.phase === 'race' && p.racing && !p.result && d.race === r.race) {

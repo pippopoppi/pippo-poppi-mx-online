@@ -28,6 +28,7 @@
   <ol id="board"></ol>
   <div id="big" aria-live="assertive"></div>
   <p id="note" role="status"></p>
+  <div id="eye" hidden><button id="eyePrev" type="button" aria-label="Previous rider">&#8249;</button><b id="eyeWho" aria-live="polite"></b><button id="eyeNext" type="button" aria-label="Next rider">&#8250;</button><button id="eyeCam" type="button">Camera</button><button id="eyeLeave" type="button">Leave</button></div>
 </div>
 
 <main id="lobby">
@@ -47,6 +48,7 @@
     <div id="results" hidden><h2>Results</h2><ol></ol></div>
     <h2 id="who"></h2>
     <ul id="riders"></ul>
+    <div class="row"><span id="lR">You</span><div class="seg" id="pickRole" role="group" aria-labelledby="lR"><button type="button" value="ride">Ride</button><button type="button" value="watch">Watch</button></div></div>
     <fieldset id="setup">
       <div class="row"><span id="lV">Game</span><div class="seg" id="pickV" role="group" aria-labelledby="lV"><button type="button" value="1">MX 1</button><button type="button" value="2">MX 2</button></div></div>
       <div class="row"><label for="pickTrack">Track</label><select id="pickTrack"></select></div>
@@ -57,6 +59,7 @@
       <div class="row"><label for="pickRider">Your rider</label><select id="pickRider"></select></div>
     </div>
     <button id="btnStart" class="go" type="button"></button>
+    <button id="btnWatch" class="go" type="button" hidden>Watch this race</button>
     <p id="status" role="status"></p>
   </section>
 </main>

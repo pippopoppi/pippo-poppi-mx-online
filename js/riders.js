@@ -23,7 +23,7 @@ export class Rival {
   }
   hear(a) {
     if (a.length < HEAD + 20) return; for (const x of a) if (!Number.isFinite(x) || Math.abs(x) > 1e5) return; const b = this.buf, l = b[b.length - 1]; if (l && a[1] <= l[1]) return;
-    b.push(a); if (b.length > 30) b.shift(); this.prog = a[2]; this.heard = a[1];
+    b.push(a); if (b.length > 30) b.shift(); if (!this.root) this.prog = a[2]; this.heard = a[1];
   }
   /** time: seconds since the start, on the server's clock. */
   update(time, dt, cam, frustum) {
@@ -32,10 +32,15 @@ export class Rival {
     const far = Math.hypot(B[HEAD] - A[HEAD], B[HEAD + 2] - A[HEAD + 2]) > 8 || A[3] !== B[3]; let k = B === A ? 0 : (t - A[1]) / (B[1] - A[1]); k = Math.max(0, Math.min(1 + AHEAD / Math.max(0.05, B[1] - A[1]), k)); if (far) k = k < 1 ? 0 : 1; if (k > 1 && B[3]) k = 1;
     let d = 0; for (let i = 3; i < 7; i++) d += A[HEAD + i] * B[HEAD + i]; for (let i = 0; i < n; i++) { const p = A[HEAD + i], q = B[HEAD + i]; s[i] = i >= 3 && i < 7 ? p + ((d < 0 ? -q : q) - p) * k : i >= 7 && k > 1 && i !== 10 && i !== 11 ? q : p + (q - p) * k; }
     const l = Math.hypot(s[3], s[4], s[5], s[6]) || 1; for (let i = 3; i < 7; i++) s[i] /= l;
-    const thrown = (k >= 1 ? B : A)[3] === 1, c = this.ball.center.set(s[0], s[1], s[2]), dist = c.distanceTo(cam.position), see = this.root.visible = frustum.intersectsSphere(this.ball) && dist < 400;
+    const gap = B[1] - A[1], v = this.v ||= [0, 0, 0]; if (gap > 0 && !far) for (let i = 0; i < 3; i++) v[i] = (B[HEAD + i] - A[HEAD + i]) / gap; this.prog = B[2]; const thrown = this.thrown = (k >= 1 ? B : A)[3] === 1, c = this.ball.center.set(s[0], s[1], s[2]), dist = c.distanceTo(cam.position), see = this.root.visible = frustum.intersectsSphere(this.ball) && dist < 400;
     if (see) { this.bike.update(s); if (thrown) this.rider.ragdoll(s, dt); else this.rider.pose(s, this.bike); }
     this.tag.visible = see && dist > 2.5; this.tag.position.set(s[0], s[1] + 1.55 + dist * 0.012, s[2]); const z = Math.max(0.28, Math.min(5, dist * 0.045)); this.tag.scale.set(z * 4, z, 1);
     const Tr = this.g.track.terrain, h = Tr.height(s[0], s[2]); if (this.blob.visible = see && dist < 90) { Tr.normal(s[0], s[2], this.n); this.blob.position.set(s[0], h + 0.03, s[2]); this.blob.quaternion.setFromUnitVectors(this.up, this.nv.set(...this.n)); this.blob.rotateY(Math.atan2(-2 * (s[3] * s[5] - s[4] * s[6]), 1 - 2 * (s[4] * s[4] + s[5] * s[5]))); this.blob.material.opacity = Math.max(0.25, 1 - (s[1] - h - 0.6) * 0.22); }
+  }
+  /** What the game's own camera wants to know about the bike it follows. */
+  world() {
+    const s = this.s, v = this.v, fx = 1 - 2 * (s[4] * s[4] + s[5] * s[5]), fz = 2 * (s[3] * s[5] - s[4] * s[6]), upY = 1 - 2 * (s[3] * s[3] + s[5] * s[5]), side = 2 * (s[4] * s[5] - s[3] * s[6]), air = s[1] - this.g.track.terrain.height(s[0], s[2]) > 1.3;
+    return { view: s, bike: { heading: Math.atan2(-fz, fx), comVel: v, lean: Math.atan2(side, upY) * -1, upY, steer: s[9], airTime: air ? 0.3 : 0, crashed: this.thrown } };
   }
   remove() {
     this.gone = true; if (!this.root) return; this.g.scene.remove(this.root, this.tag, this.blob); this.tag.material.map.dispose(); this.tag.material.dispose(); this.blob.material.dispose(); const M = new Set();

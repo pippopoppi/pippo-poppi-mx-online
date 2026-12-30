@@ -38,13 +38,19 @@ export class Ride {
   }
   async wear(bike, rider) { await this.ready; const g = this.g, s = g.settings; if (!g.wear) return; if (s.bike !== bike && this.def.bikes.some((b) => b.id === bike)) { s.bike = bike; await g.wear(bike); } if (s.rider !== rider && this.def.riders.some((b) => b.id === rider)) { s.rider = rider; await g.dressUp(rider); } }
   /** Behind the lobby: the camera circles the bike. */
-  idle() { const g = this.g; if (!g) return; this.racing = false; g.input.enabled = false; g.input.release(); g.state = 'menu'; g.ui.screen('menu'); g.toStart(); }
+  idle() { const g = this.g; if (!g) return; this.unwatch(); this.racing = false; g.input.enabled = false; g.input.release(); g.state = 'menu'; g.ui.screen('menu'); g.toStart(); }
   /** On the start line, two rows of three. The physics waits for go(). */
   grid(place) {
     const g = this.g, t = g.track, L = t.line, i = t.start, h = t.heading(i); this.racing = false; g.toStart(); const side = [0, -1, 1][place % 3] * 1.7, back = place < 3 ? 0 : 3.2;
     g.place(L.x[i] - Math.cos(h) * back + Math.sin(h) * side, L.z[i] + Math.sin(h) * back + Math.cos(h) * side, h); Object.assign(this, { laps: 0, best: null, crossed: false, racing: true }); g.demo = false;
     g.ui.screen('play'); g.input.release(); g.input.enabled = true; g.state = 'grid'; this.win.focus();
   }
+  /** Watching: no bike of our own, and the camera goes where aim(rig, dt, options) sends it. */
+  watch(aim) {
+    const g = this.g, rig = g.rig, own = rig.update.bind(rig); this.unwatch(); this.racing = false; g.toStart(); g.input.release(); g.input.enabled = false; g.ui.screen('watch'); g.state = 'watch'; this.watching = { own, last: 0 };
+    rig.update = (_, w, rider, terrain, opt) => { const now = this.win.performance.now(), dt = Math.min(0.1, (now - (this.watching.last || now)) / 1000); this.watching.last = now; aim(own, dt, terrain, opt); };
+  }
+  unwatch() { if (!this.watching) return; const g = this.g; delete g.rig.update; this.watching = null; g.bikeModel.root.visible = g.rider.root.visible = true; g.blob.visible = !g.renderer.shadowMap.enabled; g.rig.snap = true; }
   go() { const g = this.g; if (g.state !== 'grid') return; g.state = 'play'; g.lastT = 0; g.world.acc = 0; }
   /** Laps done plus the part of this one. Negative before the start line. */
   progress() { const t = this.g.track, n = t.line.length, rel = (((this.g.lastS || 0) - t.finish) % n + n) % n / n; return this.crossed ? this.laps + rel : rel > 0.5 ? rel - 1 : 0; }

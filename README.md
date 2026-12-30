@@ -4,6 +4,8 @@ Online motocross races for up to 6 friends: https://pippopoppi.github.io/pippo-p
 
 One rider makes a race and sends the link or the 4-letter code. The first rider picks the game, the track and the laps, then starts.
 
+**Watching:** choose Watch in the lobby. Up to 6 people can watch, and the one who made the race can too. The arrows pick a rider or everybody; Camera changes the view. Friends who arrive during a race watch it until the next one.
+
 ## The two games
 
 | | Game | Repo |
@@ -16,7 +18,7 @@ One rider makes a race and sends the link or the 4-letter code. The first rider 
 If you work on one of the games, keep these so that online races go on working:
 
 - the repo name, and `window.PippoMX` / `window.PippoMX2`
-- in `Game`: `draw`, `line`, `toStart`, `menu`, `select`, `place`, `state`, `lastLap`, `lastS`, `track`, `world.view`, `bikeModel`, `rider`, `blob`
+- in `Game`: `draw`, `line`, `toStart`, `menu`, `select`, `place`, `state`, `lastLap`, `lastS`, `track`, `world.view`, `bikeModel`, `rider`, `blob`, `rig`
 - `update(s)` in the bike model, `pose(s, bike)` and `ragdoll(s)` in the rider model
 - for MX 2 also `loadBike`, `loadRider`, `loadTheme`, `BIKES`, `RIDERS` and `CIRCUITS`
 
@@ -27,6 +29,7 @@ All of it is used in `js/versions.js` and `js/riders.js`. A new MX 1 track must 
 - `js/net.js`: connection, reconnection and shared clock
 - `js/versions.js`: runs a game in the frame and listens to it
 - `js/riders.js`: the other riders, smoothed from 12 updates a second
+- `js/watch.js`: cameras for watching
 - `js/app.js`: lobby, start lights, positions and results
 - `server/`: the race server, a Cloudflare Worker with one Durable Object per race. It stores no accounts; a race is deleted a minute after the last rider leaves.
 

@@ -22,6 +22,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; } #riders li { display: flex; 
 fieldset { border: 0; margin: 8px 0 0; padding: 0; } .row { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; padding: 4px 0; }
 .seg { display: flex; gap: 4px; } .seg button { flex: 1; padding: 0 6px; } .seg [aria-pressed=true] { background: #087f78; }
 #results { background: #1b2d53; border-radius: 12px; padding: 1px 14px 10px; margin-top: 10px; } #results li { display: grid; grid-template-columns: 26px 1fr auto; padding: 3px 0; font-variant-numeric: tabular-nums; } #results li:first-child { font-weight: 800; color: #ffd76a; } #results small { grid-column: 2 / -1; font-size: 13px; }
+.dot.eye { background: none; border: 3px solid #c9d3e6; }
 /* over the game: never in the way of the thumbs */
 #race { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
 #place { position: absolute; left: calc(14px + var(--sl)); top: calc(8px + var(--st)); display: flex; align-items: baseline; gap: 10px; } #place b { font: italic 900 34px/1 Arial, sans-serif; } #place span { font-weight: 700; }
@@ -32,3 +33,5 @@ body[data-v='1'] #place { top: calc(84px + var(--st)); } body[data-v='1'] #board
 @media (max-width: 720px) and (orientation: landscape) { body[data-v='2'] #place { top: calc(88px + var(--st)); } #place b { font-size: 26px !important; } body[data-v='2'] #board { top: calc(116px + var(--st)); } body[data-v] #board li:nth-child(n+4):not(.me) { display: none; } }
 @media (orientation: portrait) { body[data-at=race]::after { content: 'Turn your phone sideways to ride'; position: fixed; inset: 0; display: grid; place-items: center; background: var(--navy); font-weight: 700; font-size: 20px; pointer-events: none; } }
 @media (orientation: portrait) and (pointer: fine) { body[data-at=race]::after { display: none; } }
+#eye { position: absolute; left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; pointer-events: auto; text-shadow: none; max-width: calc(100% - 20px); } #eye button { background: rgba(15,31,61,.85); } #eyePrev, #eyeNext { font-size: 26px; line-height: 1; } #eyeWho { min-width: 118px; padding: 10px 12px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 10px; background: rgba(15,31,61,.85); }
+body[data-eye] #place { top: calc(8px + var(--st)) !important; } body[data-eye] #board { top: calc(40px + var(--st)) !important; }
