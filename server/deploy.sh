@@ -5,3 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")"
 . ~/.config/pippopoppi/cloudflare.env
 npx -y wrangler@3 deploy
+rm -rf .wrangler   # temporary files with local paths
