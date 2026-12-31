@@ -17,7 +17,7 @@ export class Net {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return; if (typeof e.data !== 'string') return this.on.state(new Float32Array(e.data)); const m = JSON.parse(e.data);
       if (m.t === 'time') { const now = Date.now(), rtt = now - m.c; if (rtt <= this.rtt + 5) { this.rtt = rtt; this.off = m.s + rtt / 2 - now; } return; }
-      if (m.t === 'room') { if (this.rtt === Infinity) this.off = m.now - Date.now(); this.in = true; this.tries = 0; this.on.room(m); }
+      if (m.t === 'fire' || m.t === 'boom') return this.on.rocket(m); if (m.t === 'room') { if (this.rtt === Infinity) this.off = m.now - Date.now(); this.in = true; this.tries = 0; this.on.room(m); }
     };
     ws.onclose = (e) => {
       if (this.ws !== ws) return; clearInterval(this.clock); if (e.code === 4009 && !this.in) { this.code = newCode(); return this.open(); }

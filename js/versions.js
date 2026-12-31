@@ -22,6 +22,7 @@ export class Ride {
   hook() {
     const g = this.g, w = this.win, cb = this.cb, draw = g.draw.bind(g), line = g.line.bind(g), toStart = g.toStart.bind(g);
     g.draw = (dt, sdt) => { try { cb.frame(this, dt); } catch (e) { if (!this.warned) { this.warned = true; console.error(e); } } draw(dt, sdt); };
+    const sky = g.env.update.bind(g.env); g.env.update = (...a) => { this.shake?.(g.camera); sky(...a); };      // right after the game has placed its camera
     g.line = () => { const was = g.lastLap; g.lastLap = null; line(); const lap = g.lastLap; g.lastLap = lap ?? was; if (this.racing) { this.crossed = true; if (lap !== null) { this.laps++; this.best = Math.min(this.best ?? 1e9, lap); cb.lap(this, lap); } } };
     g.toStart = () => { if (!this.racing) toStart(); }; g.menu = () => cb.leave(); if (g.setSlow) g.setSlow = () => {};
     const b = w.document.getElementById('btnMenu'); if (b) b.textContent = 'Leave the race';

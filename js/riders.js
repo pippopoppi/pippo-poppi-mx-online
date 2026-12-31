@@ -1,5 +1,6 @@
 // The other riders: received positions, smoothed, shown with the game's own bike and rider models.
-const DELAY = 0.18, AHEAD = 0.25;
+export const DELAY = 0.18;
+const AHEAD = 0.25;
 export const COLOURS = ['#ff2c78', '#19d3c5', '#ffb000', '#6ea8ff', '#9be15d', '#ff7a3d'];
 const HEAD = 4;                      // place, time, progress, thrown off; then the game's own snapshot
 

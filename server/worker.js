@@ -25,11 +25,12 @@ export default {
 const fresh = () => ({ phase: 'lobby', host: 0, set: { v: 2, track: 'circuit', laps: 2 }, players: {}, startAt: 0, deadline: 0, race: 0, last: null, tape: null, replay: null, mark: '' });
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
 const clean = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 14) || 'Rider';
+const triple = (a) => Array.isArray(a) && a.length === 3 && a.every((x) => Number.isFinite(x) && Math.abs(x) < 1e5);
 const id = (s, d) => (ID.test(s) ? s : d);
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
-    super(ctx, env); this.rate = new Map(); this.pen = new Pen(); this.wrote = new Map(); this.line = Promise.resolve();
+    super(ctx, env); this.rate = new Map(); this.pen = new Pen(); this.wrote = new Map(); this.line = Promise.resolve(); this.shots = []; this.hits = []; this.fired = new Map();
     ctx.blockConcurrencyWhile(async () => { this.r = (await ctx.storage.get('room')) || fresh(); });
   }
   /** Join: ?token= (this browser's private id) &name= &bike= &rider= [&create=1] */
@@ -71,19 +72,20 @@ export class Room extends DurableObject {
       return;
     }
     if (m.length > 500) return; let d; try { d = JSON.parse(m); } catch (_) { return; } if (!d || typeof d !== 'object') return;
-    const host = slot === r.host;
+    const host = slot === r.host; if (d.t === 'fire') { this.fire(slot, p, d, now); return; }
     if (d.t === 'time') { ws.send(JSON.stringify({ t: 'time', c: +d.c || 0, s: now })); return; }
     if (d.t === 'me') { p.name = clean(d.name); p.bike = id(d.bike, p.bike); p.rider = id(d.rider, p.rider);
       if (typeof d.watch === 'boolean' && d.watch !== !!p.watch && r.phase === 'lobby') { const to = this.move(slot, d.watch); if (to !== undefined) ws.serializeAttachment({ ...ws.deserializeAttachment(), slot: to }); } }
-    else if (d.t === 'set' && host && r.phase === 'lobby') r.set = { v: d.v === 1 ? 1 : 2, track: id(d.track, 'circuit'), laps: Math.max(1, Math.min(10, d.laps | 0)) };
+    else if (d.t === 'set' && host && r.phase === 'lobby') r.set = { v: d.v === 1 ? 1 : 2, track: id(d.track, 'circuit'), laps: Math.max(1, Math.min(10, d.laps | 0)), rockets: d.rockets === true };
     else if (d.t === 'start' && host && r.phase === 'lobby' && Object.values(r.players).some((q) => q.on && !q.watch)) {
-      for (const q in r.players) { if (!r.players[q].on) delete r.players[q]; else Object.assign(r.players[q], { racing: !r.players[q].watch, ready: false, result: null }); }
+      for (const q in r.players) { if (!r.players[q].on) delete r.players[q]; else Object.assign(r.players[q], { racing: !r.players[q].watch, ready: false, result: null, hits: 0 }); }
       r.phase = 'load'; r.startAt = 0; r.race++; r.last = r.replay = r.tape = null; r.mark = ''; r.deadline = now + LOAD;
     } else if (d.t === 'ready' && p.racing && d.race === r.race) { p.ready = true; r.mark ||= id(d.mark, ''); this.go(); }
     else if (d.t === 'finish' && r.phase === 'race' && p.racing && !p.result && d.race === r.race) {
       const t = +d.time, best = +d.best; if (!(t > 10 * r.set.laps && t < (now - r.startAt) / 1000 + 3)) return;
       p.result = { time: t, best: best > 5 && best <= t ? best : null }; r.deadline = Math.min(r.deadline, now + AFTER_FIRST); this.over();
-    } else if (d.t === 'quit' && p.racing && r.phase !== 'lobby') { p.result ||= { out: true }; this.go(); this.over(); }
+    } else if (d.t === 'boom') { if (!this.boom(slot, p, d)) return; }
+    else if (d.t === 'quit' && p.racing && r.phase !== 'lobby') { p.result ||= { out: true }; this.go(); this.over(); }
     else if (d.t === 'stop' && host && r.phase !== 'lobby') this.end();
     else return;
     await this.save();
@@ -99,15 +101,26 @@ export class Room extends DurableObject {
   keep() {
     const r = this.r, race = r.race, tape = r.tape; if (!tape) return; this.flush(); const book = this.book(); r.tape = null; if (!r.last.some((q) => q.time !== null)) { this.later(() => book.drop()); return; }
     const players = r.last.map((q) => ({ ...q, bike: r.players[q.slot].bike, rider: r.players[q.slot].rider }));
-    const meta = { ...r.set, mark: r.mark, at: r.startAt, players };
+    const meta = { ...r.set, mark: r.mark, at: r.startAt, players, ...(r.set.rockets ? { shots: this.shots, hits: this.hits } : {}) };
     this.later(async () => { if (await book.finish(meta) && this.r.race === race && this.r.phase === 'lobby') { this.r.replay = tape; await this.save(); } });
   }
+  // ---- rockets mode: passes on who fired and who was hit
+  fire(slot, p, d, now) {
+    const r = this.r, t = (now - r.startAt) / 1000; if (!r.set.rockets || r.phase !== 'race' || !p.racing || p.result || !triple(d.p) || !triple(d.v) || Math.hypot(...d.v) > 120 || !(Math.abs(d.at - t) < 3) || !Number.isInteger(d.n) || now - (this.fired.get(slot) || 0) < 2000) return;
+    this.fired.set(slot, now); if (this.shots.length < 2000) this.shots.push([slot, d.n, d.at, ...d.p, ...d.v]); this.pass(slot, { t: 'fire', by: slot, n: d.n, at: d.at, p: d.p, v: d.v });
+  }
+  /** Told by the one who was hit. */
+  boom(slot, p, d) {
+    const r = this.r, by = r.players[d.by]; if (!r.set.rockets || r.phase !== 'race' || !p.racing || p.result || d.by === slot || !by?.racing || !triple(d.p) || !Number.isFinite(d.at) || !this.shots.some((q) => q[0] === d.by && q[1] === d.n) || this.hits.some((q) => q[0] === slot && (d.at - q[3] < 4 || (q[1] === d.by && q[2] === d.n)))) return false;
+    this.hits.push([slot, d.by, d.n, d.at, ...d.p]); by.hits = (by.hits || 0) + 1; this.pass(slot, { t: 'boom', who: slot, by: d.by, n: d.n, at: d.at, p: d.p }); return true;
+  }
+  pass(slot, m) { const s = JSON.stringify(m); for (const w of this.live()) if (w.deserializeAttachment().slot !== slot) { try { w.send(s); } catch (_) { /* closing */ } } }
   racers() { return Object.values(this.r.players).filter((p) => p.racing && p.on && !p.result?.out); }
   /** Lights out once everybody has loaded the track. */
-  go(force) { const r = this.r; if (r.phase !== 'load') return; const l = this.racers(); if (!l.length) return this.end(); if (!force && !l.every((p) => p.ready)) return; r.phase = 'race'; r.tape = newId(); this.pen.clear(); this.wrote.clear(); r.startAt = Date.now() + COUNTDOWN; r.deadline = r.startAt + LONGEST; }
+  go(force) { const r = this.r; if (r.phase !== 'load') return; const l = this.racers(); if (!l.length) return this.end(); if (!force && !l.every((p) => p.ready)) return; r.phase = 'race'; r.tape = newId(); this.pen.clear(); this.wrote.clear(); this.fired.clear(); this.shots = []; this.hits = []; r.startAt = Date.now() + COUNTDOWN; r.deadline = r.startAt + LONGEST; }
   over() { if (this.r.phase === 'race' && this.racers().every((p) => p.result)) this.end(); }
   end() {
-    const r = this.r, raced = r.phase === 'race'; if (raced) r.last = Object.entries(r.players).filter(([, p]) => p.racing).map(([k, p]) => ({ slot: +k, name: p.name, time: p.result?.time ?? null, best: p.result?.best ?? null })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9)); if (raced) this.keep();
+    const r = this.r, raced = r.phase === 'race'; if (raced) r.last = Object.entries(r.players).filter(([, p]) => p.racing).map(([k, p]) => ({ slot: +k, name: p.name, time: p.result?.time ?? null, best: p.result?.best ?? null, ...(r.set.rockets ? { hits: p.hits || 0 } : {}) })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9)); if (raced) this.keep();
     r.phase = 'lobby'; r.startAt = r.deadline = 0; for (const p of Object.values(r.players)) p.racing = p.ready = false;
   }
   async webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code); } catch (_) { /* gone */ } await this.gone(ws); }
