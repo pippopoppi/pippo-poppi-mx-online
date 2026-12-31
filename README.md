@@ -37,6 +37,7 @@ All of it is used in `js/versions.js` and `js/riders.js`. A new MX 1 track must 
 - `js/tape.js`: how a race is written down, for page and server
 - `js/replay.js`: loads and plays a saved race
 - `js/rockets.js`: rockets mode: firing, paths, hits (speeds and distances at the top)
+- `js/engines.js`: the motors when watching or in a replay: the games' own engine sound, worked out from each rider's movements
 - `js/blast.js`: fire, smoke, sparks, the rocket and their sound
 - `js/app.js`: lobby, start lights, positions and results
 - `server/`: the race server, a Cloudflare Worker with one Durable Object per race. It stores no accounts; a room is deleted a minute after the last rider leaves. Each replay is a Durable Object of its own, about 1 KB per rider and second.
