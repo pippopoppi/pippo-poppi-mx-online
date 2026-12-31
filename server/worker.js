@@ -29,7 +29,7 @@ const id = (s, d) => (ID.test(s) ? s : d);
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
-    super(ctx, env); this.rate = new Map(); this.pen = new Pen(); this.wrote = new Map();
+    super(ctx, env); this.rate = new Map(); this.pen = new Pen(); this.wrote = new Map(); this.line = Promise.resolve();
     ctx.blockConcurrencyWhile(async () => { this.r = (await ctx.storage.get('room')) || fresh(); });
   }
   /** Join: ?token= (this browser's private id) &name= &bike= &rider= [&create=1] */
@@ -90,13 +90,17 @@ export class Room extends DurableObject {
   }
   // ---- the replay. Nothing here may ever disturb the race itself.
   book() { return this.env.REPLAY.get(this.env.REPLAY.idFromName(this.r.tape)); }
-  write(slot, a, now) { if (!this.r.tape || now - (this.wrote.get(slot) || 0) < 55) return; this.wrote.set(slot, now); if (this.pen.add(a) && this.pen.n >= PART) this.flush(); }
-  flush() { if (this.pen.n) this.ctx.waitUntil(this.book().add(this.pen.take()).catch((e) => console.error('replay', e))); }
+  /** One thing after the other: over the network, two calls may overtake each other. */
+  later(job) { this.line = this.line.then(job).catch((e) => console.error('replay', e)); this.ctx.waitUntil(this.line); }
+  /** By the rider's own clock (a[1]): positions often arrive in bursts. */
+  write(slot, a, now) { const t = a[1]; if (!this.r.tape || !(t - (this.wrote.get(slot) ?? -99) > 0.055) || t > (now - this.r.startAt) / 1000 + 2) return; this.wrote.set(slot, t); if (this.pen.add(a) && this.pen.n >= PART) this.flush(); }
+  flush() { if (!this.pen.n) return; const book = this.book(), part = this.pen.take(); this.later(() => book.add(part)); }
   /** Race over: keep it if somebody finished, then tell everybody. */
   keep() {
-    const r = this.r, race = r.race, tape = r.tape; if (!tape) return; this.flush(); const book = this.book(); r.tape = null; if (!r.last.some((q) => q.time !== null)) { this.ctx.waitUntil(book.drop().catch(() => {})); return; }
+    const r = this.r, race = r.race, tape = r.tape; if (!tape) return; this.flush(); const book = this.book(); r.tape = null; if (!r.last.some((q) => q.time !== null)) { this.later(() => book.drop()); return; }
     const players = r.last.map((q) => ({ ...q, bike: r.players[q.slot].bike, rider: r.players[q.slot].rider }));
-    this.ctx.waitUntil(book.finish({ ...r.set, mark: r.mark, at: r.startAt, players }).then((ok) => { if (ok && this.r.race === race && this.r.phase === 'lobby') { this.r.replay = tape; return this.save(); } }).catch((e) => console.error('replay', e)));
+    const meta = { ...r.set, mark: r.mark, at: r.startAt, players };
+    this.later(async () => { if (await book.finish(meta) && this.r.race === race && this.r.phase === 'lobby') { this.r.replay = tape; await this.save(); } });
   }
   racers() { return Object.values(this.r.players).filter((p) => p.racing && p.on && !p.result?.out); }
   /** Lights out once everybody has loaded the track. */
