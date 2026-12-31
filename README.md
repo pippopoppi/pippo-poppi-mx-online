@@ -6,6 +6,8 @@ One rider makes a race and sends the link or the 4-letter code. The first rider 
 
 **Watching:** choose Watch in the lobby. Up to 6 people can watch, and the one who made the race can too. The arrows pick a rider or everybody; Camera changes the view. Friends who arrive during a race watch it until the next one.
 
+**Replays:** every race that somebody finishes is saved by the race server. Watch or share it from the results, or later under "Your replays" on the first page (this browser's last 20). Any camera, any moment, slow motion. A replay is deleted when nobody has watched it for 90 days. It shows the riders on the track as it is today; if the track has changed since, the page says so.
+
 ## The two games
 
 | | Game | Repo |
@@ -30,8 +32,10 @@ All of it is used in `js/versions.js` and `js/riders.js`. A new MX 1 track must 
 - `js/versions.js`: runs a game in the frame and listens to it
 - `js/riders.js`: the other riders, smoothed from 12 updates a second
 - `js/watch.js`: cameras for watching
+- `js/tape.js`: how a race is written down, for page and server
+- `js/replay.js`: loads and plays a saved race
 - `js/app.js`: lobby, start lights, positions and results
-- `server/`: the race server, a Cloudflare Worker with one Durable Object per race. It stores no accounts; a race is deleted a minute after the last rider leaves.
+- `server/`: the race server, a Cloudflare Worker with one Durable Object per race. It stores no accounts; a room is deleted a minute after the last rider leaves. Each replay is a Durable Object of its own, about 1 KB per rider and second.
 
 Riders pass through each other. Each browser rides its own bike and reports its own time, so this is for friends, not for prizes.
 
@@ -49,7 +53,7 @@ npm i --no-save ws && node tests/server.mjs
 
 ## Privacy
 
-Names are shown to the riders in the same race and are not kept. The page loads a GoatCounter visit counter (no cookies).
+Names are shown to the people in the same race, and are saved in its replay with the riders' movements and times. There is no public list: a replay can only be found with its link, and anyone who has the link can watch it. The list of your own replays stays in your browser. The page loads a GoatCounter visit counter (no cookies).
 
 ## Licence
 

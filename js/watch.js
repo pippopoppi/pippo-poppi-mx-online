@@ -9,7 +9,7 @@ export class Watch {
     this.ride = ride; this.g = ride.g; const T = this.T = ride.kit.THREE; this.mid = new T.Vector3(); this.eye = new T.Vector3(); this.look = new T.Vector3(); ride.watch((own, dt, terrain, opt) => this.aim(own, dt, terrain, opt)); this.g.rig.mode = 0; document.body.dataset.eye = '';
     const step = (d) => { const l = ['all', ...this.race.players.map((p) => p.slot)]; this.pick(l[(l.indexOf(this.who) + d + l.length) % l.length]); }, by = (id, f) => { this.ui.controls.querySelector(id).onclick = f; };
     by('#eyePrev', () => step(-1)); by('#eyeNext', () => step(1)); by('#eyeCam', () => this.next());
-    this.keys = (e) => { if (e.code === 'ArrowLeft') step(-1); else if (e.code === 'ArrowRight') step(1); else if (e.code === 'KeyV') this.next(); }; for (const w of [window, ride.win]) w.addEventListener('keydown', this.keys); this.ui.controls.hidden = false; this.show();
+    this.keys = (e) => { if (e.target.id === 'tapeAt') return; if (e.code === 'ArrowLeft') step(-1); else if (e.code === 'ArrowRight') step(1); else if (e.code === 'KeyV') this.next(); else if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && this.race.tape) { e.preventDefault(); this.race.tape.toggle(this.race.rivals); } }; for (const w of [window, ride.win]) w.addEventListener('keydown', this.keys); this.ui.controls.hidden = false; this.show();
   }
   pick(who) { this.free(); this.who = who; this.g.rig.snap = true; this.show(); }
   next() { if (this.who === 'all') return this.pick(this.order[0]); this.free(); this.g.rig.next(); this.show(); }

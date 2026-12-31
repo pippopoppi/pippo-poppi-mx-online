@@ -1,5 +1,6 @@
 // Connection to the race server: joins a room, reconnects by itself, keeps the server's clock.
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), SERVER = LOCAL ? `ws://localhost:${new URLSearchParams(location.search).get('server') || 8787}` : 'wss://pippo-race.pippopoppi.workers.dev';
+export const HTTP = SERVER.replace(/^ws/, 'http');
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', keep = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch (_) { return null; } })();
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => LETTERS[b % 24]).join('');
 const WHY = { 4005: 'That race is full (6 riders and 6 watching)', 4004: 'No race with that code. Ask your friend for a new one', 4001: 'You opened this race in another tab', 4008: 'The connection was stopped' };

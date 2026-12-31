@@ -54,5 +54,7 @@ export class Ride {
   go() { const g = this.g; if (g.state !== 'grid') return; g.state = 'play'; g.lastT = 0; g.world.acc = 0; }
   /** Laps done plus the part of this one. Negative before the start line. */
   progress() { const t = this.g.track, n = t.line.length, rel = (((this.g.lastS || 0) - t.finish) % n + n) % n / n; return this.crossed ? this.laps + rel : rel > 0.5 ? rel - 1 : 0; }
+  /** A short mark of the track's shape, to notice when a replay is older than the track. */
+  mark() { const { line: L, terrain: T } = this.g.track, step = Math.max(1, L.length / 200 | 0); let h = 2166136261; for (let i = 0; i < L.length; i += step) for (const v of [L.x[i], L.z[i], T.height(L.x[i], L.z[i])]) h = Math.imul(h ^ Math.round(v * 10 + 0.137), 16777619); return (h >>> 0).toString(36); }
   close() { this.dead = true; this.frame.src = 'about:blank'; }
 }

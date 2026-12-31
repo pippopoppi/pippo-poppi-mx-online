@@ -29,6 +29,7 @@
   <div id="big" aria-live="assertive"></div>
   <p id="note" role="status"></p>
   <div id="eye" hidden><button id="eyePrev" type="button" aria-label="Previous rider">&#8249;</button><b id="eyeWho" aria-live="polite"></b><button id="eyeNext" type="button" aria-label="Next rider">&#8250;</button><button id="eyeCam" type="button">Camera</button><button id="eyeLeave" type="button">Leave</button></div>
+  <div id="tape" hidden><button id="tapePlay" type="button">Pause</button><input id="tapeAt" type="range" step="0.05" aria-label="Moment in the race"><span id="tapeTime"></span><button id="tapeSpeed" type="button" aria-label="Speed">1×</button><button id="tapeShare" type="button">Share</button></div>
 </div>
 
 <main id="lobby">
@@ -40,12 +41,14 @@
     <button id="btnNew" class="go" type="button">New race</button>
     <form id="joinForm"><label for="code">Or join with a code</label><div class="two"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"><button type="submit">Join</button></div></form>
     <p id="err" role="alert"></p>
+    <div id="shelf" hidden><h2>Your replays</h2><ul id="tapes"></ul></div>
+    <p class="fine">Finished races are saved with the riders' names. Anyone with the replay link can watch.</p>
     <p class="fine"><span id="visits" hidden></span></p>
   </section>
 
   <section id="room" hidden>
     <header><div><small>Race code</small><strong id="roomCode"></strong></div><button id="btnShare" type="button">Invite friends</button><button id="btnExit" type="button">Exit</button></header>
-    <div id="results" hidden><h2>Results</h2><ol></ol></div>
+    <div id="results" hidden><header class="top"><h2>Results</h2><span id="tapeRow" hidden><button id="btnTape" type="button">Watch replay</button> <button id="btnTapeShare" type="button">Share</button></span></header><ol></ol></div>
     <h2 id="who"></h2>
     <ul id="riders"></ul>
     <div class="row"><span id="lR">You</span><div class="seg" id="pickRole" role="group" aria-labelledby="lR"><button type="button" value="ride">Ride</button><button type="button" value="watch">Watch</button></div></div>

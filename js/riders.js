@@ -25,6 +25,8 @@ export class Rival {
     if (a.length < HEAD + 20) return; for (const x of a) if (!Number.isFinite(x) || Math.abs(x) > 1e5) return; const b = this.buf, l = b[b.length - 1]; if (l && a[1] <= l[1]) return;
     b.push(a); if (b.length > 30) b.shift(); if (!this.root) this.prog = a[2]; this.heard = a[1];
   }
+  /** A replay jumps to another moment. */
+  rewind() { this.buf = []; this.heard = 0; this.prog = -1; this.v = null; }
   /** time: seconds since the start, on the server's clock. */
   update(time, dt, cam, frustum) {
     if (!this.root) return; const b = this.buf, t = time - DELAY; if (!b.length || time - this.heard > 12) { this.root.visible = this.tag.visible = this.blob.visible = false; return; }
